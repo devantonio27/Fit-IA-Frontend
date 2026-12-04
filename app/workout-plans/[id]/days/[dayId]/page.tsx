@@ -6,7 +6,7 @@ import {
   getHomeData,
   getUserTrainData,
 } from "@/app/_lib/api/fetch-generated";
-import dayjs from "dayjs";
+import { todayString } from "@/app/_lib/dates";
 import Image from "next/image";
 import { Calendar, Timer, Dumbbell } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { BackButton } from "./_components/back-button";
 import { ExerciseCard } from "./_components/exercise-card";
 import { StartWorkoutButton } from "./_components/start-workout-button";
 import { CompleteWorkoutButton } from "./_components/complete-workout-button";
+import { getDayState } from "./_lib";
 
 const WEEKDAY_LABELS: Record<string, string> = {
   MONDAY: "SEGUNDA",
@@ -50,9 +51,10 @@ export default async function WorkoutDayPage({
   if (!session.data?.user) redirect("/auth");
 
   const { id: workoutPlanId, dayId } = await params;
+  const todayDate = todayString();
   const [workoutDayData, homeData, trainData] = await Promise.all([
     getWorkoutDay(workoutPlanId, dayId),
-    getHomeData(dayjs().format("YYYY-MM-DD")),
+    getHomeData(todayDate),
     getUserTrainData(),
   ]);
 
@@ -74,10 +76,10 @@ export default async function WorkoutDayPage({
 
   const durationInMinutes = Math.round(estimatedDurationInSeconds / 60);
 
-  const inProgressSession = sessions.find((s) => s.startedAt && !s.completedAt);
-  const completedSession = sessions.find((s) => s.completedAt);
-  const hasInProgressSession = !!inProgressSession;
-  const hasCompletedSession = !!completedSession;
+  // Estado olha só a sessão cuja data é hoje (fuso do app) — spec 03 R9/R10.
+  const { state, session: todaySession } = getDayState(sessions, todayDate);
+  const hasInProgressSession = state === "in-progress";
+  const hasCompletedSession = state === "completed";
 
   return (
     <div className="flex min-h-svh flex-col bg-background pb-24">
@@ -160,12 +162,12 @@ export default async function WorkoutDayPage({
           ))}
       </div>
 
-      {hasInProgressSession && inProgressSession && (
+      {hasInProgressSession && todaySession && (
         <div className="px-5 pt-5">
           <CompleteWorkoutButton
             workoutPlanId={workoutPlanId}
             workoutDayId={dayId}
-            sessionId={inProgressSession.id}
+            sessionId={todaySession.id}
           />
         </div>
       )}

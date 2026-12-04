@@ -10,6 +10,8 @@ export async function startWorkoutAction(
   workoutPlanId: string,
   workoutDayId: string,
 ) {
+  // 409 (SESSION_ALREADY_STARTED_ERROR: outra aba/clique duplo já iniciou) não é
+  // erro para o usuário: basta revalidar e a página mostra o estado real.
   await startWorkoutSession(workoutPlanId, workoutDayId);
   revalidatePath(`/workout-plans/${workoutPlanId}/days/${workoutDayId}`);
 }

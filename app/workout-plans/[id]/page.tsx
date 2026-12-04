@@ -6,7 +6,7 @@ import {
   getHomeData,
   getUserTrainData,
 } from "@/app/_lib/api/fetch-generated";
-import dayjs from "dayjs";
+import { todayString } from "@/app/_lib/dates";
 import Image from "next/image";
 import Link from "next/link";
 import { Goal } from "lucide-react";
@@ -41,7 +41,7 @@ export default async function WorkoutPlanPage({
   const { id } = await params;
   const [workoutPlanData, homeData, trainData] = await Promise.all([
     getWorkoutPlan(id),
-    getHomeData(dayjs().format("YYYY-MM-DD")),
+    getHomeData(todayString()),
     getUserTrainData(),
   ]);
 
