@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useQueryStates, parseAsBoolean, parseAsString } from "nuqs";
-import { Sparkles, X, ArrowUp } from "lucide-react";
+import { Sparkles, X, ArrowUp, TriangleAlert } from "lucide-react";
 import { Streamdown } from "streamdown";
 import "streamdown/styles.css";
 import { useForm } from "react-hook-form";
@@ -14,11 +14,17 @@ import { Button } from "@/components/ui/button";
 import { Form, FormControl, FormField, FormItem } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import Link from "next/link";
+import {
+  CHAT_MAX_MESSAGE_LENGTH,
+  chatFetch,
+  getChatErrorMessage,
+  windowMessages,
+} from "@/app/_lib/chat-guardrails";
 
 const SUGGESTED_MESSAGES = ["Monte meu plano de treino"];
 
 const chatFormSchema = z.object({
-  message: z.string().min(1),
+  message: z.string().trim().min(1).max(CHAT_MAX_MESSAGE_LENGTH),
 });
 
 type ChatFormValues = z.infer<typeof chatFormSchema>;
@@ -34,17 +40,49 @@ export function Chat({ embedded = false, initialMessage }: ChatProps) {
     chat_initial_message: parseAsString,
   });
 
-  const { messages, sendMessage, status } = useChat({
-    transport: new DefaultChatTransport({
-      api: `${process.env.NEXT_PUBLIC_API_URL}/ai`,
-      credentials: "include",
-    }),
-  });
+  const [transport] = useState(
+    () =>
+      new DefaultChatTransport({
+        api: `${process.env.NEXT_PUBLIC_API_URL}/ai`,
+        credentials: "include",
+        fetch: chatFetch,
+        // Janela deslizante: só as últimas 40 mensagens vão para a API; a tela
+        // continua mostrando o histórico completo.
+        prepareSendMessagesRequest: ({ id, messages, trigger, messageId, body }) => ({
+          body: { ...body, id, messages: windowMessages(messages), trigger, messageId },
+        }),
+      }),
+  );
+
+  const { messages, sendMessage, status, error, setMessages, clearError } =
+    useChat({ transport });
 
   const form = useForm<ChatFormValues>({
     resolver: zodResolver(chatFormSchema),
     defaultValues: { message: "" },
   });
+
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  // Em erro: a mensagem do usuário que falhou sai da lista (para não ser
+  // reenviada no próximo envio) e o texto volta para o campo.
+  const handledErrorRef = useRef<Error | null>(null);
+  useEffect(() => {
+    if (!error || handledErrorRef.current === error) return;
+    handledErrorRef.current = error;
+    const last = messagesRef.current[messagesRef.current.length - 1];
+    if (last?.role !== "user") return;
+    const text = last.parts
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("");
+    setMessages(messagesRef.current.slice(0, -1));
+    if (!form.getValues("message")) {
+      form.setValue("message", text.slice(0, CHAT_MAX_MESSAGE_LENGTH));
+    }
+  }, [error, setMessages, form]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const initialMessageSentRef = useRef(false);
@@ -92,11 +130,13 @@ export function Chat({ embedded = false, initialMessage }: ChatProps) {
   };
 
   const onSubmit = (values: ChatFormValues) => {
+    clearError();
     sendMessage({ text: values.message });
     form.reset();
   };
 
   const handleSuggestion = (text: string) => {
+    clearError();
     sendMessage({ text });
   };
 
@@ -182,6 +222,17 @@ export function Chat({ embedded = false, initialMessage }: ChatProps) {
             </div>
           </div>
         ))}
+        {error && (
+          <div
+            role="alert"
+            className="mx-5 mt-5 flex items-start gap-2 rounded-xl border border-border bg-muted p-3"
+          >
+            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            <p className="font-heading text-sm leading-relaxed text-muted-foreground">
+              {getChatErrorMessage(error)}
+            </p>
+          </div>
+        )}
         <div ref={messagesEndRef} />
       </div>
 
@@ -214,6 +265,7 @@ export function Chat({ embedded = false, initialMessage }: ChatProps) {
                     <Input
                       {...field}
                       placeholder="Digite sua mensagem"
+                      maxLength={CHAT_MAX_MESSAGE_LENGTH}
                       className="rounded-full border-border bg-secondary px-4 py-3 font-heading text-sm text-foreground placeholder:text-muted-foreground"
                     />
                   </FormControl>
